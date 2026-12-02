@@ -169,6 +169,8 @@ export async function GET(request: NextRequest) {
         select: { dmLogs: true },
       },
       trackedLinks: {
+        // Per-list links belong to the Lists page, not to the campaign editor.
+        where: { listKey: null },
         select: {
           id: true,
           slug: true,
@@ -611,7 +613,7 @@ export async function PATCH(request: NextRequest) {
   // destination URL was supplied. `undefined` means "leave it alone".
   if (trackedDestinationUrl !== undefined && trackedDestinationUrl !== null) {
     const primaryLink = await prisma.trackedLink.findFirst({
-      where: { automationId },
+      where: { automationId, listKey: null },
       orderBy: { createdAt: "asc" },
     });
 
@@ -642,7 +644,7 @@ export async function PATCH(request: NextRequest) {
   // second button's title.
   if (secondaryDestinationUrl !== undefined && secondaryDestinationUrl !== null) {
     const links = await prisma.trackedLink.findMany({
-      where: { automationId },
+      where: { automationId, listKey: null },
       orderBy: { createdAt: "asc" },
     });
     const secondaryLink = links[1];
