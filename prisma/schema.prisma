@@ -86,6 +86,7 @@ model Workspace {
   operationalEvents OperationalEvent[]
 
   @@index([ownerId])
+  listLinks ListLink[]
 }
 
 model WorkspaceMember {
@@ -309,6 +310,10 @@ model TrackedLink {
   slug           String   @unique
   label          String?
   destinationUrl String
+  // Set on links created for one list (see ListLink). They hang off the
+  // campaign so clicks are counted per list, but they are not the campaign's
+  // own buttons and stay out of its default reveal and its editor.
+  listKey        String?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
@@ -418,4 +423,25 @@ enum OperationalEventLevel {
   INFO
   WARNING
   ERROR
+}
+
+// One list a reel can promise. The worker reads the commented reel's caption
+// and sends the list whose key it carries (a hashtag such as "#ugg"), or the
+// list registered for that exact reel (key = the reel's shortcode). One
+// campaign then serves every reel, and each person gets the list they came
+// for instead of a homepage to search.
+model ListLink {
+  id          String   @id @default(cuid())
+  workspaceId String
+  // "#tag" matched against caption hashtags, or a reel shortcode.
+  key         String
+  // Inserted wherever a message says {list}.
+  name        String
+  url         String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, key])
 }
