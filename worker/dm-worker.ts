@@ -1,6 +1,7 @@
 import { createDMWorker } from "@/lib/queue/dm-worker";
 import { recordWorkerHeartbeat } from "@/lib/ops/worker-health";
 import { reconcileComments } from "@/lib/polling/comment-reconciler";
+import { syncListsFromSubstack } from "@/lib/lists/substack-sync";
 import os from "node:os";
 
 const worker = createDMWorker();
@@ -43,10 +44,25 @@ async function poll() {
 setTimeout(() => void poll(), 10_000);
 const pollTimer = setInterval(() => void poll(), POLL_INTERVAL_MS);
 
+// New newsletter lists become available to reels without manual entry.
+const LIST_SYNC_INTERVAL_MS = 6 * 60 * 60_000;
+async function syncLists() {
+  try {
+    const added = await syncListsFromSubstack();
+    if (added > 0) console.log(`[DM Worker] ${added} new lists from the newsletter`);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unknown error";
+    console.error("[DM Worker] List sync failed:", message);
+  }
+}
+setTimeout(() => void syncLists(), 60_000);
+const listSyncTimer = setInterval(() => void syncLists(), LIST_SYNC_INTERVAL_MS);
+
 async function shutdown(signal: string) {
   console.log(`[DM Worker] ${signal} received, closing worker`);
   clearInterval(heartbeatTimer);
   clearInterval(pollTimer);
+  clearInterval(listSyncTimer);
   await worker.close();
   process.exit(0);
 }
