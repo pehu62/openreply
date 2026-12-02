@@ -193,11 +193,19 @@ async function recogniseOnce(
   );
   if (claimed !== "OK") return null;
 
-  const list = await classifyReel({
-    thumbnailUrl: media.thumbnailUrl ?? null,
-    caption: media.caption,
-    lists,
-  });
+  let list: ListEntry | null;
+  try {
+    list = await classifyReel({
+      thumbnailUrl: media.thumbnailUrl ?? null,
+      caption: media.caption,
+      lists,
+    });
+  } catch (error) {
+    // A failed call (no credit, outage) is not an answer: free the reel so
+    // its next comment tries again instead of waiting a week.
+    await redis.del(`list:recognised:${mediaId}`);
+    throw error;
+  }
   console.log(
     `[Lists] Reel ${media.shortcode}: ${list ? `recognised as ${list.key}` : "no list recognised"}`
   );
