@@ -15,6 +15,7 @@ interface DmLog {
   commenterId: string;
   commenterName: string | null;
   commentText: string;
+  intent: string | null;
   status: string;
   errorMessage: string | null;
   createdAt: string;
@@ -37,6 +38,7 @@ const STATUS_FILTERS = [
   "SKIPPED_RATE_LIMIT",
   "SKIPPED_PLAN_LIMIT",
   "SKIPPED_DEDUP",
+  "SKIPPED_NO_MATCH",
 ];
 
 export default function LogsPage() {
@@ -115,7 +117,11 @@ export default function LogsPage() {
                 }
               `}
             >
-              {status === "ALL" ? "All" : status.replace("SKIPPED_", "").replace("_", " ")}
+              {status === "ALL"
+                ? "All"
+                : status === "SKIPPED_NO_MATCH"
+                  ? "To answer"
+                  : status.replace("SKIPPED_", "").replace("_", " ")}
             </button>
           ))}
         </div>
@@ -171,8 +177,15 @@ export default function LogsPage() {
                         @{log.commenterName ?? log.commenterId.slice(0, 8)}
                       </span>
                     </td>
-                    <td className="px-4 py-4 max-w-[200px] sm:px-6">
-                      <span className="text-muted truncate block">{log.commentText}</span>
+                    <td className="px-4 py-4 max-w-[260px] sm:px-6">
+                      <span
+                        className={`text-muted block ${log.status === "SKIPPED_NO_MATCH" ? "whitespace-normal" : "truncate"}`}
+                      >
+                        {log.commentText}
+                      </span>
+                      {log.intent && log.intent !== "request" && (
+                        <span className="text-xs text-accent">{log.intent}</span>
+                      )}
                     </td>
                     <td className="px-4 py-4 sm:px-6">
                       <span className="text-muted">{log.automation.name}</span>
