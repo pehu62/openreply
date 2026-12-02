@@ -4,7 +4,11 @@ vi.mock("@/lib/db/client", () => ({ prisma: {} }));
 vi.mock("@/lib/queue/client", () => ({ getRedisConnection: vi.fn() }));
 vi.mock("@/lib/meta/client", () => ({ getMediaCaptionAndShortcode: vi.fn() }));
 
+import { parseClassifierAnswer } from "@/lib/lists/classify";
+import { keyForSlug } from "@/lib/lists/substack-sync";
 import {
+  FALLBACK_OPENING,
+  messageForList,
   captionHashtags,
   normalizeListKey,
   pickList,
@@ -63,6 +67,40 @@ describe("pickList", () => {
 describe("renderListName", () => {
   it("fills {list} with the name or a neutral default", () => {
     expect(renderListName("Get {list}.", { name: "UGG" })).toBe("Get UGG.");
-    expect(renderListName("Get {LIST}.", null)).toBe("Get the full list.");
+    expect(renderListName("Get {LIST}.", null)).toBe(
+      "Get the list from this video."
+    );
+  });
+});
+
+describe("messageForList", () => {
+  it("replaces a {list} message by the fallback when the reel has no list", () => {
+    expect(messageForList("You want {list}?", null, FALLBACK_OPENING)).toBe(
+      FALLBACK_OPENING
+    );
+    expect(messageForList("No placeholder", null, FALLBACK_OPENING)).toBe(
+      "No placeholder"
+    );
+    expect(messageForList("You want {list}?", { name: "UGG" }, "x")).toBe(
+      "You want UGG?"
+    );
+  });
+});
+
+describe("parseClassifierAnswer", () => {
+  const lists = [{ key: "#barbour", name: "Barbour", url: "https://a" }];
+  it("accepts a known key and refuses the rest", () => {
+    expect(parseClassifierAnswer("#barbour", lists)?.name).toBe("Barbour");
+    expect(parseClassifierAnswer("#Barbour.", lists)?.name).toBe("Barbour");
+    expect(parseClassifierAnswer("NONE", lists)).toBeNull();
+    expect(parseClassifierAnswer("#moncler", lists)).toBeNull();
+  });
+});
+
+describe("keyForSlug", () => {
+  it("builds a hashtag from a post slug", () => {
+    expect(keyForSlug("dont-buy-ugg-five-sheepskin-boots")).toBe(
+      "#dontbuyuggfivesheepskinboots"
+    );
   });
 });

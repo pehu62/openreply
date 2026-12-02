@@ -1568,7 +1568,7 @@ describe("Lists promised by a reel", () => {
       "decrypted_token",
       "ig_456",
       "comment_555",
-      "Hi commenter_user, you commented to get the full list. Shall I send it here?",
+      "Hi commenter_user, thanks for your comment. Every list from my videos is in my newsletter. Shall I send you the link?",
       "Yes!",
       "reveal:auto_789"
     );
@@ -1631,7 +1631,7 @@ describe("Lists promised by a reel", () => {
       "decrypted_token",
       "ig_456",
       "commenter_999",
-      "Here is the full list.",
+      "Here it is. Every list I have published is in there, newest first.",
       [{ title: "Get the list", url: expect.stringMatching(/\/r\/home1$/) }]
     );
   });

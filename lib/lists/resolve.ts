@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db/client";
 import { getMediaCaptionAndShortcode } from "@/lib/meta/client";
 import { getRedisConnection } from "@/lib/queue/client";
 import { generateTrackedLinkSlug } from "@/lib/tracking/server";
+import { classifierEnabled, classifyReel } from "./classify";
 
 /**
  * One campaign, many reels, one list per reel.
@@ -15,7 +16,28 @@ import { generateTrackedLinkSlug } from "@/lib/tracking/server";
  * campaign's own link, as before.
  */
 
-export const DEFAULT_LIST_NAME = "the full list";
+export const DEFAULT_LIST_NAME = "the list from this video";
+
+// When a reel's list is unknown, a message written around {list} cannot be
+// filled honestly ("you commented to get the full list", then a homepage).
+// These replace the whole message instead, and say where the lists live.
+export const FALLBACK_OPENING =
+  "Hi {username}, thanks for your comment. Every list from my videos is in my newsletter. Shall I send you the link?";
+export const FALLBACK_REVEAL =
+  "Here it is. Every list I have published is in there, newest first.";
+
+/**
+ * The message to send: {list} filled with the reel's list, or, without a
+ * list, the fallback in place of any message that relies on {list}.
+ */
+export function messageForList(
+  message: string,
+  list: { name: string } | null | undefined,
+  fallback: string
+): string {
+  if (list) return renderListName(message, list);
+  return /\{list\}/i.test(message) ? fallback : message;
+}
 
 export type ListEntry = { key: string; name: string; url: string };
 
@@ -84,10 +106,16 @@ export function renderListName(
 // A caption edited to add the hashtag is picked up within this delay.
 const MEDIA_CACHE_SECONDS = 600;
 
+type MediaInfo = {
+  caption: string;
+  shortcode: string | null;
+  thumbnailUrl?: string | null;
+};
+
 async function mediaCaptionAndShortcode(
   accessToken: string,
   mediaId: string
-): Promise<{ caption: string; shortcode: string | null }> {
+): Promise<MediaInfo> {
   const cacheKey = `media:caption:${mediaId}`;
   let redis: ReturnType<typeof getRedisConnection> | null = null;
   try {
@@ -130,7 +158,9 @@ export async function resolveListForMedia({
     if (lists.length === 0) return null;
 
     const media = await mediaCaptionAndShortcode(accessToken, mediaId);
-    return pickList(lists, media.shortcode, media.caption);
+    const found = pickList(lists, media.shortcode, media.caption);
+    if (found) return found;
+    return await recogniseOnce(workspaceId, mediaId, media, lists);
   } catch (error) {
     console.log(
       `[Lists] Could not resolve the list for media ${mediaId}:`,
@@ -138,6 +168,48 @@ export async function resolveListForMedia({
     );
     return null;
   }
+}
+
+// One attempt per reel: the answer is saved as a list keyed by the reel's
+// shortcode (visible and correctable on the Lists page), and a reel the model
+// could not place is not asked about again for a week.
+const RECOGNISED_TTL_SECONDS = 7 * 24 * 3600;
+
+async function recogniseOnce(
+  workspaceId: string,
+  mediaId: string,
+  media: MediaInfo,
+  lists: ListEntry[]
+): Promise<ListEntry | null> {
+  if (!classifierEnabled() || !media.shortcode) return null;
+
+  const redis = getRedisConnection();
+  const claimed = await redis.set(
+    `list:recognised:${mediaId}`,
+    "1",
+    "EX",
+    RECOGNISED_TTL_SECONDS,
+    "NX"
+  );
+  if (claimed !== "OK") return null;
+
+  const list = await classifyReel({
+    thumbnailUrl: media.thumbnailUrl ?? null,
+    caption: media.caption,
+    lists,
+  });
+  console.log(
+    `[Lists] Reel ${media.shortcode}: ${list ? `recognised as ${list.key}` : "no list recognised"}`
+  );
+  if (!list) return null;
+
+  const entry = { key: media.shortcode, name: list.name, url: list.url };
+  await prisma.listLink.upsert({
+    where: { workspaceId_key: { workspaceId, key: media.shortcode } },
+    create: { workspaceId, ...entry },
+    update: {},
+  });
+  return entry;
 }
 
 export type ListTrackedLink = {
