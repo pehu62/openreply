@@ -584,9 +584,16 @@ const MEDIA_PAGE_SIZE = 100;
 export async function getMediaCaptionAndShortcode(
   accessToken: string,
   mediaId: string
-): Promise<{ caption: string; shortcode: string | null }> {
+): Promise<{
+  caption: string;
+  shortcode: string | null;
+  thumbnailUrl: string | null;
+}> {
   const url = new URL(`${instagramGraphBase()}/${mediaId}`);
-  url.searchParams.set("fields", "caption,shortcode,permalink");
+  url.searchParams.set(
+    "fields",
+    "caption,shortcode,permalink,thumbnail_url,media_url,media_type"
+  );
   url.searchParams.set("access_token", accessToken);
 
   const response = await fetch(url.toString());
@@ -594,12 +601,19 @@ export async function getMediaCaptionAndShortcode(
     caption?: string;
     shortcode?: string;
     permalink?: string;
+    thumbnail_url?: string;
+    media_url?: string;
+    media_type?: string;
   }>(response);
   const fromPermalink =
     data.permalink?.match(/\/(?:reel|reels|p|tv)\/([A-Za-z0-9_-]+)/)?.[1] ?? null;
   return {
     caption: data.caption ?? "",
     shortcode: data.shortcode ?? fromPermalink,
+    // A reel's cover is its thumbnail; a photo is its own media_url.
+    thumbnailUrl:
+      data.thumbnail_url ??
+      (data.media_type === "IMAGE" ? data.media_url ?? null : null),
   };
 }
 
