@@ -43,6 +43,12 @@ import {
   renderMessageWithTracking,
   renderMessageWithoutLink,
 } from "@/lib/tracking/message";
+import {
+  renderListName,
+  resolveListForMedia,
+  trackedLinkForList,
+  type ListEntry,
+} from "@/lib/lists/resolve";
 
 const BACKOFF_DELAYS = [5 * 60 * 1000, 15 * 60 * 1000, 45 * 60 * 1000];
 
@@ -165,10 +171,9 @@ async function sendRevealDirectMessage(
   commenterName: string | null,
   context: string
 ): Promise<void> {
-  const dmText = pickVariant(
-    automation.dmMessages,
-    automation.dmMessage,
-    userId
+  const dmText = renderListName(
+    pickVariant(automation.dmMessages, automation.dmMessage, userId),
+    null
   );
   if (automation.trackedLinks.length === 0) {
     await sendDirectMessage(
@@ -262,6 +267,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
       instagramAccount: true,
       workspace: true,
       trackedLinks: {
+        where: { listKey: null },
         select: {
           slug: true,
           label: true,
@@ -634,7 +640,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
 
     // One wording per person, drawn from the campaign's variants and stable
     // across retries.
-    const dmText = pickVariant(
+    let dmText = pickVariant(
       automation.dmMessages,
       automation.dmMessage,
       commenterId
@@ -658,6 +664,33 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
       (automation.openingDmMessages.length > 0 ||
         Boolean(automation.openingDmMessage?.trim()));
 
+    // The list this reel promises, read from its caption or registered for
+    // it. Named in the opening DM and carried in the button's payload so the
+    // tap sends that list; null means the campaign's default link.
+    const list: ListEntry | null = askFirst
+      ? null
+      : await resolveListForMedia({
+          workspaceId: automation.workspaceId,
+          accessToken,
+          mediaId,
+        });
+    dmText = renderListName(dmText, list);
+    let linksForThisComment = automation.trackedLinks;
+    if (list && !useOpeningDm) {
+      try {
+        linksForThisComment = [await trackedLinkForList(automation, list)];
+      } catch (error) {
+        console.log(
+          "[DM Worker] List link unavailable, using the campaign link:",
+          formatError(error)
+        );
+      }
+    }
+    const tapPayload = (prefix: "reveal" | "followcheck") =>
+      list && mediaId
+        ? `${prefix}:${automation.id}:${mediaId}`
+        : `${prefix}:${automation.id}`;
+
     // Follow-gating: the link is revealed only after a follow. When an opening
     // DM is enabled it comes FIRST, and its button routes into the follow check
     // (opening DM → follow gate → link). Without an opening DM, we check follow
@@ -680,14 +713,24 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
           accessToken,
           automation.instagramAccount.instagramId,
           commentId,
-          renderMessageWithoutLink({ message: question, commenterName })
+          renderMessageWithoutLink({
+            message: renderListName(question, null),
+            commenterName,
+          })
         );
       } else if (useOpeningDm) {
-        const openingText = renderMessageWithTracking({
-          message: automation.openingDmMessage as string,
-          commenterName,
-          trackedLinks: [],
-        });
+        const openingText = renderListName(
+          renderMessageWithTracking({
+            message: pickVariant(
+              automation.openingDmMessages,
+              automation.openingDmMessage as string,
+              commenterId
+            ),
+            commenterName,
+            trackedLinks: [],
+          }),
+          list
+        );
         await sendPrivateReplyWithButton(
           accessToken,
           automation.instagramAccount.instagramId,
@@ -695,8 +738,8 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
           openingText,
           automation.openingDmButtonLabel as string,
           automation.requireFollow
-            ? `followcheck:${automation.id}`
-            : `reveal:${automation.id}`
+            ? tapPayload("followcheck")
+            : tapPayload("reveal")
         );
       } else if (sendFollowPrompt) {
         const promptText = renderMessageWithoutLink({
@@ -711,9 +754,9 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
           commentId,
           promptText,
           automation.followPromptButtonLabel || "i'm following",
-          `followcheck:${automation.id}`
+          tapPayload("followcheck")
         );
-      } else if (automation.trackedLinks.length > 0) {
+      } else if (linksForThisComment.length > 0) {
         // Try button template first; if Meta rejects it, fall back to inline links.
         const bodyText =
           renderMessageWithoutLink({
@@ -721,7 +764,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
             commenterName,
           }) || "Here's your link:";
         const buttons = buildLinkButtons(
-          automation.trackedLinks,
+          linksForThisComment,
           automation.linkButtonLabel
         );
 
@@ -746,7 +789,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
           const fallbackMessage = buildInlineLinkFallback(
             dmText,
             commenterName,
-            automation.trackedLinks,
+            linksForThisComment,
             bodyText
           );
           try {
@@ -767,7 +810,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
         const dmMessage = renderMessageWithTracking({
           message: dmText,
           commenterName,
-          trackedLinks: automation.trackedLinks,
+          trackedLinks: linksForThisComment,
         });
         await sendPrivateReply(
           accessToken,
@@ -853,9 +896,11 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
 
   const isFollowCheck = payload.startsWith("followcheck:");
   if (!isFollowCheck && !payload.startsWith("reveal:")) return;
-  const automationId = payload.slice(
-    isFollowCheck ? "followcheck:".length : "reveal:".length
-  );
+  // `reveal:<automationId>` or, when the reel promised a list,
+  // `reveal:<automationId>:<mediaId>`.
+  const [automationId, payloadMediaId] = payload
+    .slice(isFollowCheck ? "followcheck:".length : "reveal:".length)
+    .split(":");
 
   const automation = await prisma.automation.findFirst({
     where: { id: automationId, isActive: true },
@@ -863,6 +908,7 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
       instagramAccount: true,
       workspace: true,
       trackedLinks: {
+        where: { listKey: null },
         select: { slug: true, label: true, destinationUrl: true },
         orderBy: { createdAt: "asc" },
       },
@@ -900,6 +946,22 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
   });
   const commenterName = openingLog?.commenterName ?? null;
 
+  // The reel the person commented on. Carried in the button payload; a read
+  // fallback has no payload of its own, so it takes their latest comment.
+  let mediaId: string | null = payloadMediaId || null;
+  if (!mediaId) {
+    const lastComment = await prisma.dmLog.findFirst({
+      where: {
+        automationId: automation.id,
+        commenterId: userId,
+        mediaId: { not: null },
+      },
+      orderBy: { createdAt: "desc" },
+      select: { mediaId: true },
+    });
+    mediaId = lastComment?.mediaId ?? null;
+  }
+
   let accessToken: string;
   try {
     accessToken = decryptToken(automation.instagramAccount.accessToken);
@@ -930,7 +992,9 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
           userId,
           promptText,
           automation.followPromptButtonLabel || "i'm following",
-          `followcheck:${automation.id}`
+          mediaId
+            ? `followcheck:${automation.id}:${mediaId}`
+            : `followcheck:${automation.id}`
         );
       } catch (error) {
         console.log(
@@ -964,10 +1028,36 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
     return;
   }
 
+  // Send the list this reel promised, under its own tracked link. Without
+  // one, the campaign's own link and wording, as before.
+  const list = await resolveListForMedia({
+    workspaceId: automation.workspaceId,
+    accessToken,
+    mediaId,
+  });
+  let revealAutomation = automation;
+  if (list) {
+    try {
+      revealAutomation = {
+        ...automation,
+        trackedLinks: [await trackedLinkForList(automation, list)],
+        dmMessage: renderListName(automation.dmMessage, list),
+        dmMessages: automation.dmMessages.map((message: string) =>
+          renderListName(message, list)
+        ),
+      };
+    } catch (error) {
+      console.log(
+        "[DM Worker] List link unavailable, sending the campaign link:",
+        formatError(error)
+      );
+    }
+  }
+
   try {
     await sendRevealDirectMessage(
       accessToken,
-      automation,
+      revealAutomation,
       userId,
       commenterName,
       "postback"
@@ -1163,6 +1253,7 @@ async function deliverOwedLink(
         instagramAccount: true,
         workspace: true,
         trackedLinks: {
+          where: { listKey: null },
           select: { slug: true, label: true, destinationUrl: true },
           orderBy: { createdAt: "asc" },
         },
@@ -1286,6 +1377,7 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
       instagramAccount: true,
       workspace: true,
       trackedLinks: {
+        where: { listKey: null },
         select: { slug: true, label: true, destinationUrl: true },
         orderBy: { createdAt: "asc" },
       },
