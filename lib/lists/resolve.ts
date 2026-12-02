@@ -22,7 +22,7 @@ export const DEFAULT_LIST_NAME = "the list from this video";
 // filled honestly ("you commented to get the full list", then a homepage).
 // These replace the whole message instead, and say where the lists live.
 export const FALLBACK_OPENING =
-  "Hi {username}, thanks for your comment. Every list from my videos is in my newsletter. Shall I send you the link?";
+  "Hi {username}, thanks for your comment. Every list from my videos is in the free newsletter. Shall I send you the link?";
 export const FALLBACK_REVEAL =
   "Here it is. Every list I have published is in there, newest first.";
 
