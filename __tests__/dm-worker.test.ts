@@ -1568,7 +1568,7 @@ describe("Lists promised by a reel", () => {
       "decrypted_token",
       "ig_456",
       "comment_555",
-      "Hi commenter_user, thanks for your comment. Every list from my videos is in my newsletter. Shall I send you the link?",
+      "Hi commenter_user, thanks for your comment. Every list from my videos is in the free newsletter. Shall I send you the link?",
       "Yes!",
       "reveal:auto_789"
     );
