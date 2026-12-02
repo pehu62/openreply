@@ -1220,9 +1220,10 @@ async function deliverOwedLink(
       commenterId: senderId,
       awaitingReply: true,
       dmSentAt: { gte: new Date(Date.now() - OWED_LINK_WINDOW_MS) },
+      // Not filtered on openingDmAwaitsReply: a campaign switched away from
+      // question-first still owes the link to everyone it already asked.
       automation: {
         isActive: true,
-        openingDmAwaitsReply: true,
         instagramAccount: { instagramId: instagramAccountId },
       },
     },
