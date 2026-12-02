@@ -577,6 +577,32 @@ const MEDIA_FIELDS =
 // Instagram caps a single media page at 100 items.
 const MEDIA_PAGE_SIZE = 100;
 
+/**
+ * Caption and shortcode of one media item. The list a reel promises is read
+ * from its caption (a hashtag) or registered against its shortcode.
+ */
+export async function getMediaCaptionAndShortcode(
+  accessToken: string,
+  mediaId: string
+): Promise<{ caption: string; shortcode: string | null }> {
+  const url = new URL(`${instagramGraphBase()}/${mediaId}`);
+  url.searchParams.set("fields", "caption,shortcode,permalink");
+  url.searchParams.set("access_token", accessToken);
+
+  const response = await fetch(url.toString());
+  const data = await handleResponse<{
+    caption?: string;
+    shortcode?: string;
+    permalink?: string;
+  }>(response);
+  const fromPermalink =
+    data.permalink?.match(/\/(?:reel|reels|p|tv)\/([A-Za-z0-9_-]+)/)?.[1] ?? null;
+  return {
+    caption: data.caption ?? "",
+    shortcode: data.shortcode ?? fromPermalink,
+  };
+}
+
 export async function getUserMedia(
   accessToken: string,
   limit = 25
