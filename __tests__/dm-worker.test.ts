@@ -1430,7 +1430,7 @@ describe("DM Worker — question-first opening", () => {
     expect(mockReleaseWorkspaceDMReservation).toHaveBeenCalled();
   });
 
-  it("only looks for questions owed by active question-first campaigns on this account", async () => {
+  it("only looks for questions owed by active campaigns on this account", async () => {
     mockPrisma.automation.findMany.mockResolvedValue([]);
 
     const processor = getProcessor();
@@ -1443,7 +1443,6 @@ describe("DM Worker — question-first opening", () => {
           awaitingReply: true,
           automation: {
             isActive: true,
-            openingDmAwaitsReply: true,
             instagramAccount: { instagramId: "ig_456" },
           },
         }),
