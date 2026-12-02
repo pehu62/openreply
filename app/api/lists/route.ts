@@ -130,23 +130,14 @@ export async function PUT(request: Request) {
     );
   }
 
+  // Two statements whatever the number of lists: one upsert per list ran
+  // past the transaction timeout from a serverless function at ~60 lists.
   const lists = [...byKey.values()];
   await prisma.$transaction([
-    prisma.listLink.deleteMany({
-      where: {
-        workspaceId: context.workspaceId,
-        key: { notIn: lists.map((list) => list.key) },
-      },
+    prisma.listLink.deleteMany({ where: { workspaceId: context.workspaceId } }),
+    prisma.listLink.createMany({
+      data: lists.map((list) => ({ workspaceId: context.workspaceId, ...list })),
     }),
-    ...lists.map((list) =>
-      prisma.listLink.upsert({
-        where: {
-          workspaceId_key: { workspaceId: context.workspaceId, key: list.key },
-        },
-        create: { workspaceId: context.workspaceId, ...list },
-        update: { name: list.name, url: list.url },
-      })
-    ),
   ]);
 
   return NextResponse.json({ success: true, data: { saved: lists.length } });
