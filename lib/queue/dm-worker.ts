@@ -44,6 +44,9 @@ import {
   renderMessageWithoutLink,
 } from "@/lib/tracking/message";
 import {
+  FALLBACK_OPENING,
+  FALLBACK_REVEAL,
+  messageForList,
   renderListName,
   resolveListForMedia,
   trackedLinkForList,
@@ -171,9 +174,10 @@ async function sendRevealDirectMessage(
   commenterName: string | null,
   context: string
 ): Promise<void> {
-  const dmText = renderListName(
+  const dmText = messageForList(
     pickVariant(automation.dmMessages, automation.dmMessage, userId),
-    null
+    null,
+    FALLBACK_REVEAL
   );
   if (automation.trackedLinks.length === 0) {
     await sendDirectMessage(
@@ -674,7 +678,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
           accessToken,
           mediaId,
         });
-    dmText = renderListName(dmText, list);
+    dmText = messageForList(dmText, list, FALLBACK_REVEAL);
     let linksForThisComment = automation.trackedLinks;
     if (list && !useOpeningDm) {
       try {
@@ -719,18 +723,19 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
           })
         );
       } else if (useOpeningDm) {
-        const openingText = renderListName(
-          renderMessageWithTracking({
-            message: pickVariant(
+        const openingText = renderMessageWithTracking({
+          message: messageForList(
+            pickVariant(
               automation.openingDmMessages,
               automation.openingDmMessage as string,
               commenterId
             ),
-            commenterName,
-            trackedLinks: [],
-          }),
-          list
-        );
+            list,
+            FALLBACK_OPENING
+          ),
+          commenterName,
+          trackedLinks: [],
+        });
         await sendPrivateReplyWithButton(
           accessToken,
           automation.instagramAccount.instagramId,
