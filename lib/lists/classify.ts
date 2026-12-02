@@ -20,7 +20,7 @@ function model(): string {
   return process.env.LIST_CLASSIFIER_MODEL || "claude-haiku-4-5";
 }
 
-async function callClaude(content: unknown[], maxTokens = 40): Promise<string> {
+export async function callClaude(content: unknown[], maxTokens = 40): Promise<string> {
   const response = await fetch(API_URL, {
     method: "POST",
     headers: {
