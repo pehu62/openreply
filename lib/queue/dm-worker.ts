@@ -29,6 +29,11 @@ import { decryptToken } from "@/lib/meta/oauth";
 import { isPermanentSendFailure } from "@/lib/meta/permanent-failures";
 import { matchKeywords } from "@/lib/utils/keyword-matcher";
 import {
+  classifyCommentIntent,
+  intentGetsList,
+  type CommentIntent,
+} from "@/lib/comments/intent";
+import {
   checkRateLimit,
   releaseDMSlot,
   reserveDMSlot,
@@ -300,6 +305,9 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
     orderBy: { createdAt: "asc" },
   });
 
+  // Read once per comment, and only once a campaign has matched it.
+  let intent: CommentIntent | undefined;
+
   for (const automation of automations) {
     // "Any word" campaigns fire on every comment; otherwise require a keyword hit.
     const matchResult = automation.matchAnyWord
@@ -374,6 +382,31 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
             matchedKeyword: matchResult.matchedKeyword,
             status: "SKIPPED_DEDUP",
             errorMessage: `Already delivered to this person on this post (comment ${alreadyServed.commentId})`,
+          },
+        });
+        continue;
+      }
+
+      // Someone arguing with a pick, asking about sizing or saying thanks did
+      // not ask for the list. Answering them with it is what reads as a bot;
+      // their comment is kept aside, with no DM and no public reply, so it can
+      // be answered by hand.
+      intent ??= await classifyCommentIntent(commentText);
+      if (!intentGetsList(intent)) {
+        await prisma.dmLog.create({
+          data: {
+            workspaceId: automation.workspaceId,
+            automationId: automation.id,
+            instagramAccountId: automation.instagramAccountId,
+            commenterId,
+            commenterName,
+            commentText,
+            commentId,
+            mediaId,
+            matchedKeyword: matchResult.matchedKeyword,
+            intent,
+            status: "SKIPPED_NO_MATCH",
+            errorMessage: `Not a request (${intent}): left for a personal answer`,
           },
         });
         continue;
@@ -456,6 +489,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
           commentId,
           mediaId,
           matchedKeyword: matchResult.matchedKeyword,
+          intent: intent ?? null,
           status: "PENDING",
           attempts: job.attemptsMade + 1,
         },

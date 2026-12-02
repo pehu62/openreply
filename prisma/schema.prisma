@@ -255,6 +255,10 @@ model DmLog {
   // "thank you" in the thread does not trigger the whole flow again.
   mediaId       String?
   matchedKeyword String?
+  // What the comment asks for (lib/comments/intent.ts). Comments that are not
+  // a request are logged as SKIPPED_NO_MATCH, without a DM, for a personal
+  // answer.
+  intent        String?
   status        DmStatus @default(PENDING)
   attempts      Int      @default(0)
   dmSentAt      DateTime?
