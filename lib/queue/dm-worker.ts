@@ -154,6 +154,23 @@ function pickVariant(pool: string[], fallback: string, seed: string): string {
   return pool[stableDraw(`v:${seed}`) % pool.length];
 }
 
+// Label of the second button sent with a list. Meta caps titles at 20.
+export const SUBSCRIBE_BUTTON_LABEL = "Get the next ones";
+
+/**
+ * The list's link, then the campaign's own link (the newsletter homepage,
+ * where the subscribe form sits at the top) as a second button. A list page
+ * delivers what was promised but rarely converts; the homepage converts.
+ */
+function withSubscribeButton(
+  listLink: WorkerTrackedLink,
+  campaignLinks: WorkerTrackedLink[]
+): WorkerTrackedLink[] {
+  const home = campaignLinks[0];
+  if (!home || home.destinationUrl === listLink.destinationUrl) return [listLink];
+  return [listLink, { ...home, label: SUBSCRIBE_BUTTON_LABEL }];
+}
+
 type RevealAutomation = {
   dmMessage: string;
   dmMessages: string[];
@@ -682,7 +699,10 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
     let linksForThisComment = automation.trackedLinks;
     if (list && !useOpeningDm) {
       try {
-        linksForThisComment = [await trackedLinkForList(automation, list)];
+        linksForThisComment = withSubscribeButton(
+          await trackedLinkForList(automation, list),
+          automation.trackedLinks
+        );
       } catch (error) {
         console.log(
           "[DM Worker] List link unavailable, using the campaign link:",
@@ -1045,7 +1065,10 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
     try {
       revealAutomation = {
         ...automation,
-        trackedLinks: [await trackedLinkForList(automation, list)],
+        trackedLinks: withSubscribeButton(
+          await trackedLinkForList(automation, list),
+          automation.trackedLinks
+        ),
         dmMessage: renderListName(automation.dmMessage, list),
         dmMessages: automation.dmMessages.map((message: string) =>
           renderListName(message, list)

@@ -1604,6 +1604,10 @@ describe("Lists promised by a reel", () => {
           title: "Get the list",
           url: expect.stringMatching(/\/r\/ugg1$/),
         },
+        {
+          title: "Get the next ones",
+          url: expect.stringMatching(/\/r\/home1$/),
+        },
       ]
     );
   });
