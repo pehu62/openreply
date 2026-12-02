@@ -18,6 +18,8 @@ const {
   mockReserveWorkspaceDMSend,
   mockReleaseWorkspaceDMReservation,
   mockSendCommentReply,
+  mockResolveListForMedia,
+  mockTrackedLinkForList,
 } = vi.hoisted(() => ({
   mockPrisma: {
     automation: {
@@ -56,7 +58,20 @@ const {
   mockReserveWorkspaceDMSend: vi.fn(),
   mockReleaseWorkspaceDMReservation: vi.fn(),
   mockSendCommentReply: vi.fn(),
+  mockResolveListForMedia: vi.fn(),
+  mockTrackedLinkForList: vi.fn(),
 }));
+
+vi.mock("@/lib/lists/resolve", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/lists/resolve")>(
+    "@/lib/lists/resolve"
+  );
+  return {
+    ...actual,
+    resolveListForMedia: mockResolveListForMedia,
+    trackedLinkForList: mockTrackedLinkForList,
+  };
+});
 
 vi.mock("@/lib/db/client", () => ({
   prisma: mockPrisma,
@@ -238,6 +253,7 @@ function createMockPostbackJob(
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockResolveListForMedia.mockResolvedValue(null);
 
   mockPrisma.automation.findMany.mockResolvedValue([mockAutomation]);
   mockPrisma.automation.findFirst.mockResolvedValue(null);
@@ -360,6 +376,7 @@ describe("DM Worker — Full Pipeline", () => {
         instagramAccount: true,
         workspace: true,
         trackedLinks: {
+          where: { listKey: null },
           select: {
             slug: true,
             label: true,
@@ -1493,6 +1510,130 @@ describe("DM Worker — refusals must not become a storm", () => {
       expect.objectContaining({
         data: expect.objectContaining({ status: "FAILED" }),
       })
+    );
+  });
+});
+
+describe("Lists promised by a reel", () => {
+  const uggList = {
+    key: "#ugg",
+    name: "the five sheepskin boots to buy instead of UGG",
+    url: "https://news.example.com/p/ugg",
+  };
+  const openingAutomation = {
+    ...mockAutomation,
+    openingDmEnabled: true,
+    openingDmMessage: "Hi {username}, you commented to get {list}. Shall I send it here?",
+    openingDmMessages: [],
+    openingDmButtonLabel: "Yes!",
+    dmMessage: "Here is {list}.",
+    dmMessages: [],
+    linkButtonLabel: "Get the list",
+    requireFollow: false,
+    trackedLinks: [
+      {
+        slug: "home1",
+        label: "Primary campaign link",
+        destinationUrl: "https://news.example.com/",
+      },
+    ],
+  };
+
+  it("names the reel's list in the opening DM and carries the reel in the button", async () => {
+    mockPrisma.automation.findMany.mockResolvedValue([openingAutomation]);
+    mockResolveListForMedia.mockResolvedValue(uggList);
+
+    await getProcessor()(createMockJob());
+
+    expect(mockResolveListForMedia).toHaveBeenCalledWith({
+      workspaceId: "workspace_123",
+      accessToken: "decrypted_token",
+      mediaId: "media_101",
+    });
+    expect(mockSendPrivateReplyWithButton).toHaveBeenCalledWith(
+      "decrypted_token",
+      "ig_456",
+      "comment_555",
+      "Hi commenter_user, you commented to get the five sheepskin boots to buy instead of UGG. Shall I send it here?",
+      "Yes!",
+      "reveal:auto_789:media_101"
+    );
+  });
+
+  it("falls back to a neutral name and the plain payload when the reel has no list", async () => {
+    mockPrisma.automation.findMany.mockResolvedValue([openingAutomation]);
+
+    await getProcessor()(createMockJob());
+
+    expect(mockSendPrivateReplyWithButton).toHaveBeenCalledWith(
+      "decrypted_token",
+      "ig_456",
+      "comment_555",
+      "Hi commenter_user, you commented to get the full list. Shall I send it here?",
+      "Yes!",
+      "reveal:auto_789"
+    );
+  });
+
+  it("sends the list's own link after the tap", async () => {
+    mockPrisma.automation.findFirst.mockResolvedValue(openingAutomation);
+    mockResolveListForMedia.mockResolvedValue(uggList);
+    mockTrackedLinkForList.mockResolvedValue({
+      slug: "ugg1",
+      label: uggList.name,
+      destinationUrl: uggList.url,
+    });
+
+    await getProcessor()(
+      createMockPostbackJob({
+        instagramAccountId: "ig_456",
+        userId: "commenter_999",
+        payload: "reveal:auto_789:media_101",
+      })
+    );
+
+    expect(mockResolveListForMedia).toHaveBeenCalledWith(
+      expect.objectContaining({ mediaId: "media_101" })
+    );
+    expect(mockSendDirectMessageWithLinkButton).toHaveBeenCalledWith(
+      "decrypted_token",
+      "ig_456",
+      "commenter_999",
+      "Here is the five sheepskin boots to buy instead of UGG.",
+      [
+        {
+          title: "Get the list",
+          url: expect.stringMatching(/\/r\/ugg1$/),
+        },
+      ]
+    );
+  });
+
+  it("finds the reel from the person's last comment when the tap carries none", async () => {
+    mockPrisma.automation.findFirst.mockResolvedValue(openingAutomation);
+    mockPrisma.dmLog.findFirst.mockImplementation(
+      async (args: { where: { mediaId?: unknown } }) =>
+        args.where.mediaId ? { mediaId: "media_202" } : { commenterName: "x" }
+    );
+
+    await getProcessor()(
+      createMockPostbackJob({
+        instagramAccountId: "ig_456",
+        userId: "commenter_999",
+        payload: "reveal:auto_789",
+      })
+    );
+
+    expect(mockResolveListForMedia).toHaveBeenCalledWith(
+      expect.objectContaining({ mediaId: "media_202" })
+    );
+    // No list for that reel: the campaign's own link and a neutral name.
+    expect(mockSendDirectMessageWithLinkButton).toHaveBeenCalledWith(
+      "decrypted_token",
+      "ig_456",
+      "commenter_999",
+      "Here is the full list.",
+      [{ title: "Get the list", url: expect.stringMatching(/\/r\/home1$/) }]
     );
   });
 });
