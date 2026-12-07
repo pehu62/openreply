@@ -41,6 +41,19 @@ export function messageForList(
 
 export type ListEntry = { key: string; name: string; url: string };
 
+/**
+ * Per-reel lists are off unless PER_REEL_LISTS=on.
+ *
+ * Sending each reel's own list page (2 Dec 2026) raised link clicks but cut
+ * newsletter sign-ups from Instagram visitors from about 11% to about 5%:
+ * people read the list and left. With this off, every reel falls back to the
+ * campaign's own link (the newsletter homepage, subscribe form first) and the
+ * honest fallback wording, as before 2 Dec, while the "Yes!" opening stays.
+ */
+export function perReelListsEnabled(): boolean {
+  return process.env.PER_REEL_LISTS?.trim().toLowerCase() === "on";
+}
+
 const REEL_URL =
   /instagram\.com\/(?:[^/?#]+\/)?(?:reel|reels|p|tv)\/([A-Za-z0-9_-]+)/i;
 
@@ -149,7 +162,7 @@ export async function resolveListForMedia({
   accessToken: string;
   mediaId: string | null | undefined;
 }): Promise<ListEntry | null> {
-  if (!mediaId) return null;
+  if (!perReelListsEnabled() || !mediaId) return null;
   try {
     const lists = await prisma.listLink.findMany({
       where: { workspaceId },
